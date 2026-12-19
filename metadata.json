@@ -1,0 +1,6 @@
+{
+  "name": "Hours",
+  "description": "A minimal black study time tracker with a live tab timer, daily streaks, and a full-year vertical-line heatmap.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
