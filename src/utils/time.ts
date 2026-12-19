@@ -1,6 +1,5 @@
 import type {
   DayColumn,
-  HourDensityBin,
   SleepWakeBounds,
   StudySession,
   TimelineSegment,
@@ -214,59 +213,6 @@ export function getStudyDayTotalSeconds(
   }
 
   return Math.floor(totalMs / 1000);
-}
-
-/**
- * Aggregates study duration into 24 one-hour buckets across the displayed month
- * so subtle horizontal cues reveal which hours of the day you focus most.
- */
-export function buildHourlyDensity(columns: DayColumn[]): {
-  bins: HourDensityBin[];
-  peakBin: HourDensityBin | null;
-} {
-  const totals = new Array<number>(24).fill(0);
-
-  for (const col of columns) {
-    for (const seg of col.segments) {
-      const startH = seg.startFrac * 24;
-      const endH = seg.endFrac * 24;
-      const firstBucket = Math.max(0, Math.floor(startH));
-      const lastBucket = Math.min(23, Math.floor(Math.max(startH, endH - 1e-6)));
-
-      for (let h = firstBucket; h <= lastBucket; h++) {
-        const overlap = Math.min(endH, h + 1) - Math.max(startH, h);
-        if (overlap > 0) {
-          totals[h] += overlap * 3600;
-        }
-      }
-    }
-  }
-
-  let peakSeconds = 0;
-  let peakIndex = -1;
-  for (let h = 0; h < 24; h++) {
-    if (totals[h] > peakSeconds) {
-      peakSeconds = totals[h];
-      peakIndex = h;
-    }
-  }
-
-  const bins: HourDensityBin[] = totals.map((sec, offsetHour) => {
-    const label = formatOffsetHourLabel(offsetHour);
-    const nextLabel = formatOffsetHourLabel(offsetHour + 1);
-    return {
-      offsetHour,
-      label,
-      rangeLabel: `${label}–${nextLabel}`,
-      totalSeconds: Math.round(sec),
-      ratio: peakSeconds > 0 ? sec / peakSeconds : 0,
-    };
-  });
-
-  return {
-    bins,
-    peakBin: peakIndex >= 0 && peakSeconds >= 1 ? bins[peakIndex] : null,
-  };
 }
 
 function percentile(sorted: number[], p: number): number {

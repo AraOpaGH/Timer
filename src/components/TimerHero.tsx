@@ -20,44 +20,32 @@ export function TimerHero({
       className="flex flex-col items-center justify-center text-center"
     >
       <div
-        className="font-clock font-extralight tracking-[-0.035em] leading-none text-white select-none transition-colors duration-700"
+        className="font-clock font-extralight tracking-[-0.02em] leading-none text-white select-none transition-colors duration-700"
         style={{ fontSize: 'clamp(3.75rem, 9.5vw, 6.25rem)' }}
         aria-live="polite"
       >
         {formatClock(todaySeconds)}
       </div>
 
-      <div className="mt-2.5 h-5 flex items-center justify-center font-mono tabular-nums text-[12px] tracking-[0.03em]">
-        <span
-          className={`text-green-400 transition-opacity duration-500 ${
-            isRunning ? 'opacity-90' : 'opacity-0'
-          }`}
-        >
-          +{formatClock(sessionSeconds)}
-        </span>
-      </div>
-
-      <div className="mt-4">
+      <div className="mt-7 flex items-center justify-center">
         <button
           type="button"
           onClick={onToggleTimer}
           aria-pressed={isRunning}
-          className={`inline-flex items-center justify-center gap-2.5 min-w-[144px] h-11 px-7 rounded-full text-[14px] font-normal tracking-[0.02em] transition-all duration-300 active:scale-[0.98] whitespace-nowrap shrink-0 ${
+          aria-label={isRunning ? 'Stop timer' : 'Start timer'}
+          className={`inline-flex items-center justify-center h-11 rounded-full transition-all duration-300 active:scale-[0.97] whitespace-nowrap shrink-0 ${
             isRunning
-              ? 'bg-black/45 text-white border border-green-400/55 hover:border-green-300/80 hover:bg-green-950/35'
-              : 'bg-white text-black hover:bg-neutral-200'
+              ? 'gap-2.5 px-6 bg-black/45 text-green-400 border border-green-400/50 hover:border-green-300/80 hover:bg-green-950/35 tabular-nums text-[15px] font-light tracking-[0.03em]'
+              : 'w-14 bg-white text-black hover:bg-neutral-200'
           }`}
         >
           {isRunning ? (
             <>
-              <Square className="w-3 h-3 fill-green-400 text-green-400" aria-hidden="true" />
-              <span>Stop</span>
+              <Square className="w-2.5 h-2.5 fill-green-400 text-green-400 shrink-0" aria-hidden="true" />
+              <span>{formatClock(sessionSeconds)}</span>
             </>
           ) : (
-            <>
-              <Play className="w-3 h-3 fill-current ml-0.5" aria-hidden="true" />
-              <span>Start</span>
-            </>
+            <Play className="w-3.5 h-3.5 fill-current ml-0.5" aria-hidden="true" />
           )}
         </button>
       </div>

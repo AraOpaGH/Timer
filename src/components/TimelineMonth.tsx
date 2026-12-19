@@ -1,11 +1,11 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import type { DayColumn, HourDensityBin, SleepWakeBounds } from '../types';
+import type { DayColumn, SleepWakeBounds } from '../types';
 import {
-  buildHourlyDensity,
   formatClock12Short,
   formatDuration,
   formatMonthLabel,
+  formatOffsetHourLabel,
   formatReadableDate,
 } from '../utils/time';
 
@@ -21,9 +21,13 @@ interface TimelineMonthProps {
   onNextMonth: () => void;
 }
 
-type HoverState =
-  | { kind: 'day'; col: DayColumn; xPercent: number }
-  | { kind: 'hour'; bin: HourDensityBin };
+interface HoverInfo {
+  col: DayColumn;
+  xPercent: number;
+}
+
+// Even 3-hour reference offsets measured from 1:00 AM top edge (4a, 7a, 10a, 1p, 4p, 7p, 10p)
+const FULL_DAY_ANCHOR_OFFSETS = [3, 6, 9, 12, 15, 18, 21] as const;
 
 export function TimelineMonth({
   monthKey,
@@ -37,34 +41,38 @@ export function TimelineMonth({
   onNextMonth,
 }: TimelineMonthProps) {
   const trackRef = useRef<HTMLDivElement>(null);
-  const [hoverState, setHoverState] = useState<HoverState | null>(null);
+  const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
 
   const wakePct = (sleepWake.wakeOffsetHours / 24) * 100;
   const sleepPct = (sleepWake.sleepOffsetHours / 24) * 100;
   const hasPager = canPrev || canNext;
 
-  const { monthTotalSeconds, maxHoursCeiling } = useMemo(() => {
-    let total = 0;
+  const maxHoursCeiling = useMemo(() => {
     let peak = 0;
     for (const c of columns) {
-      total += c.totalSeconds;
       if (c.totalSeconds > peak) peak = c.totalSeconds;
     }
     const peakHours = peak / 3600;
-    return {
-      monthTotalSeconds: total,
-      maxHoursCeiling: peakHours <= 1 ? 1 : Math.ceil(peakHours),
-    };
+    return peakHours <= 1 ? 1 : Math.ceil(peakHours);
   }, [columns]);
 
-  const { bins: hourBins, peakBin } = useMemo(
-    () => buildHourlyDensity(columns),
-    [columns]
-  );
+  // Build non-colliding full-day time anchor labels around the calibrated wake/sleep dividers
+  const timeAnchors = useMemo(() => {
+    return FULL_DAY_ANCHOR_OFFSETS.map((offset) => {
+      const tooCloseToWake = Math.abs(offset - sleepWake.wakeOffsetHours) < 1.25;
+      const tooCloseToSleep = Math.abs(offset - sleepWake.sleepOffsetHours) < 1.25;
+      return {
+        offset,
+        pct: (offset / 24) * 100,
+        label: formatOffsetHourLabel(offset),
+        showLabel: !tooCloseToWake && !tooCloseToSleep,
+        isMidday: offset === 12, // 1:00 PM center of the 1a–1a cycle
+      };
+    });
+  }, [sleepWake.wakeOffsetHours, sleepWake.sleepOffsetHours]);
 
   const lastDayNum = columns.length;
-  const hoveredDayKey = hoverState?.kind === 'day' ? hoverState.col.dateKey : null;
-  const hoveredHour = hoverState?.kind === 'hour' ? hoverState.bin.offsetHour : null;
+  const hoveredDayKey = hoverInfo?.col.dateKey ?? null;
 
   const handleHoverDay = (el: HTMLDivElement, col: DayColumn) => {
     const track = trackRef.current;
@@ -73,25 +81,24 @@ export function TimelineMonth({
     const eRect = el.getBoundingClientRect();
     const center = eRect.left + eRect.width / 2 - tRect.left;
     const rawPct = tRect.width > 0 ? (center / tRect.width) * 100 : 50;
-    setHoverState({
-      kind: 'day',
+    setHoverInfo({
       col,
       xPercent: Math.min(86, Math.max(14, rawPct)),
     });
   };
 
   const hoveredRanges = useMemo(() => {
-    if (!hoverState || hoverState.kind !== 'day' || hoverState.col.segments.length === 0) {
+    if (!hoverInfo || hoverInfo.col.segments.length === 0) {
       return null;
     }
-    const segs = hoverState.col.segments;
+    const segs = hoverInfo.col.segments;
     const shown = segs.slice(0, 2).map(
       (s) =>
         `${formatClock12Short(s.startedAt)}–${s.isLive ? 'now' : formatClock12Short(s.endedAt)}`
     );
     if (segs.length > 2) shown.push(`+${segs.length - 2}`);
     return shown.join(', ');
-  }, [hoverState]);
+  }, [hoverInfo]);
 
   const dayNumbers = useMemo(() => {
     const todayCol = columns.find((c) => c.isToday);
@@ -115,63 +122,49 @@ export function TimelineMonth({
     <section
       aria-label={showGraph ? 'Daily hours graph' : '24-hour daily timeline'}
       className="w-full"
-      onMouseLeave={() => setHoverState(null)}
+      onMouseLeave={() => setHoverInfo(null)}
     >
-      {/* Minimal month label row */}
-      <div className="flex items-center justify-between gap-4 mb-2.5 pl-[46px] pr-[34px]">
-        <div className="flex items-center gap-2.5 text-[12px] font-mono tabular-nums text-white/60">
-          <span>{formatMonthLabel(monthKey)}</span>
-          {!showGraph && peakBin && (
-            <>
-              <span aria-hidden="true" className="text-white/20">·</span>
-              <span className="text-white/45">Peak {peakBin.rangeLabel}</span>
-            </>
-          )}
-        </div>
+      {/* Minimal month header (no Peak readout, no duplicate green total) */}
+      <div className="flex items-center justify-between gap-4 mb-2.5 pl-[48px] pr-1">
+        <span className="text-[12px] font-mono tabular-nums text-white/55">
+          {formatMonthLabel(monthKey)}
+        </span>
 
-        <div className="flex items-center gap-3">
-          {monthTotalSeconds > 0 && (
-            <span className="text-[12px] font-mono tabular-nums text-green-400">
-              {formatDuration(monthTotalSeconds)}
-            </span>
-          )}
-
-          {hasPager && (
-            <div className="flex items-center gap-0.5">
-              <button
-                type="button"
-                onClick={onPrevMonth}
-                disabled={!canPrev}
-                aria-label="Previous month"
-                className="w-7 h-7 flex items-center justify-center rounded text-white/60 hover:text-white hover:bg-white/[0.08] disabled:opacity-25 disabled:pointer-events-none transition-colors"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={onNextMonth}
-                disabled={!canNext}
-                aria-label="Next month"
-                className="w-7 h-7 flex items-center justify-center rounded text-white/60 hover:text-white hover:bg-white/[0.08] disabled:opacity-25 disabled:pointer-events-none transition-colors"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-        </div>
+        {hasPager && (
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={onPrevMonth}
+              disabled={!canPrev}
+              aria-label="Previous month"
+              className="w-7 h-7 flex items-center justify-center rounded text-white/55 hover:text-white hover:bg-white/[0.08] disabled:opacity-25 disabled:pointer-events-none transition-colors"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onNextMonth}
+              disabled={!canNext}
+              aria-label="Next month"
+              className="w-7 h-7 flex items-center justify-center rounded text-white/55 hover:text-white hover:bg-white/[0.08] disabled:opacity-25 disabled:pointer-events-none transition-colors"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Whisper-quiet floating tooltip space */}
-      <div className="relative h-6 mb-1.5 ml-[46px] mr-[34px]" aria-live="polite">
-        {hoverState?.kind === 'day' && (
+      {/* Whisper-quiet floating tooltip row */}
+      <div className="relative h-6 mb-1.5 ml-[48px]" aria-live="polite">
+        {hoverInfo && (
           <div
             className="pointer-events-none absolute bottom-0 -translate-x-1/2 whitespace-nowrap text-[11px] font-mono tabular-nums bg-black/95 border border-white/20 px-2.5 py-0.5 rounded"
-            style={{ left: `${hoverState.xPercent}%` }}
+            style={{ left: `${hoverInfo.xPercent}%` }}
           >
-            <span className="text-white/75">{formatReadableDate(hoverState.col.dateKey)}</span>
+            <span className="text-white/75">{formatReadableDate(hoverInfo.col.dateKey)}</span>
             <span className="mx-1.5 text-white/25">·</span>
-            <span className={hoverState.col.totalSeconds > 0 ? 'text-green-400' : 'text-white/40'}>
-              {hoverState.col.totalSeconds > 0 ? formatDuration(hoverState.col.totalSeconds) : '0m'}
+            <span className={hoverInfo.col.totalSeconds > 0 ? 'text-green-400' : 'text-white/40'}>
+              {hoverInfo.col.totalSeconds > 0 ? formatDuration(hoverInfo.col.totalSeconds) : '0m'}
             </span>
             {hoveredRanges && (
               <>
@@ -181,81 +174,76 @@ export function TimelineMonth({
             )}
           </div>
         )}
-        {hoverState?.kind === 'hour' && (
-          <div className="pointer-events-none absolute bottom-0 right-0 whitespace-nowrap text-[11px] font-mono tabular-nums bg-black/95 border border-white/20 px-2.5 py-0.5 rounded">
-            <span className="text-white/75">{hoverState.bin.rangeLabel}</span>
-            <span className="mx-1.5 text-white/25">·</span>
-            <span className="text-green-400">{formatDuration(hoverState.bin.totalSeconds)}</span>
-          </div>
-        )}
       </div>
 
-      {/* Shared fixed-height viewport area (no horizontal or vertical scroll) */}
+      {/* Fixed-height non-scrolling main view */}
       {!showGraph ? (
         <div className="flex items-stretch w-full">
-          {/* Left Y-axis time labels (DM Mono) */}
-          <div className="relative w-[46px] shrink-0 h-[clamp(220px,36vh,300px)] pr-2.5 select-none">
-            <span className="absolute right-2.5 top-0 -translate-y-1/2 text-[10px] font-mono tabular-nums text-white/45">
+          {/* Left Y-axis: full-day 3-hour time anchors + calibrated wake/sleep labels */}
+          <div className="relative w-[48px] shrink-0 h-[clamp(228px,38vh,320px)] pr-2.5 select-none">
+            <span className="absolute right-2.5 top-0 -translate-y-1/2 text-[11px] font-mono tabular-nums text-white/45">
               1a
             </span>
+
+            {timeAnchors.map(
+              (a) =>
+                a.showLabel && (
+                  <span
+                    key={`lbl-${a.offset}`}
+                    className={`absolute right-2.5 -translate-y-1/2 text-[11px] font-mono tabular-nums ${
+                      a.isMidday ? 'text-white/40' : 'text-white/25'
+                    }`}
+                    style={{ top: `${a.pct}%` }}
+                  >
+                    {a.label}
+                  </span>
+                )
+            )}
+
             <span
-              className="absolute right-2.5 -translate-y-1/2 text-[10px] font-mono tabular-nums text-white/65"
+              className="absolute right-2.5 -translate-y-1/2 text-[11px] font-mono tabular-nums text-white/65"
               style={{ top: `${wakePct}%` }}
             >
               {sleepWake.wakeLabel}
             </span>
             <span
-              className="absolute right-2.5 -translate-y-1/2 text-[10px] font-mono tabular-nums text-white/65"
+              className="absolute right-2.5 -translate-y-1/2 text-[11px] font-mono tabular-nums text-white/65"
               style={{ top: `${sleepPct}%` }}
             >
               {sleepWake.sleepLabel}
             </span>
-            <span className="absolute right-2.5 bottom-0 translate-y-1/2 text-[10px] font-mono tabular-nums text-white/45">
+
+            <span className="absolute right-2.5 bottom-0 translate-y-1/2 text-[11px] font-mono tabular-nums text-white/45">
               1a
             </span>
           </div>
 
-          {/* Calendar Month 24-Hour Vertical Lines (1st -> end of month) */}
+          {/* 24-Hour Vertical-Line Track (1st -> end of month) */}
           <div
             ref={trackRef}
-            className="relative flex-1 min-w-0 h-[clamp(220px,36vh,300px)] border-y border-white/[0.12]"
+            className="relative flex-1 min-w-0 h-[clamp(228px,38vh,320px)] border-y border-white/[0.14]"
           >
             {/* Subtle awake-zone contrast band */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute left-0 right-0 bg-white/[0.018]"
+              className="pointer-events-none absolute left-0 right-0 bg-white/[0.016]"
               style={{
                 top: `${wakePct}%`,
                 height: `${Math.max(0, sleepPct - wakePct)}%`,
               }}
             />
 
-            {/* Horizontal peak-focus intensity lines spanning across the 24h cycle */}
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[5]">
-              {hourBins.map((bin) => {
-                if (bin.totalSeconds <= 0) return null;
-                const isPeak = peakBin?.offsetHour === bin.offsetHour;
-                const isHourHovered = hoveredHour === bin.offsetHour;
-                const topPct = (bin.offsetHour / 24) * 100;
-                const heightPct = 100 / 24;
-                const bandAlpha = 0.03 + bin.ratio * 0.11;
-                return (
-                  <div
-                    key={`hz-${bin.offsetHour}`}
-                    className="absolute left-0 right-0 transition-opacity duration-150"
-                    style={{
-                      top: `${topPct}%`,
-                      height: `${heightPct}%`,
-                      backgroundColor: `rgba(34, 197, 94, ${isHourHovered ? Math.min(0.24, bandAlpha + 0.08) : bandAlpha})`,
-                      borderTop:
-                        isPeak || isHourHovered
-                          ? '1px solid rgba(74, 222, 128, 0.35)'
-                          : '1px solid rgba(34, 197, 94, 0.10)',
-                    }}
-                  />
-                );
-              })}
-            </div>
+            {/* Minimal full-day horizontal hour reference lines (4a, 7a, 10a, 1p, 4p, 7p, 10p) */}
+            {timeAnchors.map((a) => (
+              <div
+                key={`line-${a.offset}`}
+                aria-hidden="true"
+                className={`pointer-events-none absolute left-0 right-0 z-[5] border-t ${
+                  a.isMidday ? 'border-white/[0.10]' : 'border-white/[0.055]'
+                }`}
+                style={{ top: `${a.pct}%` }}
+              />
+            ))}
 
             {/* Horizontal divider: approximate wake time (~7a) */}
             <div
@@ -334,59 +322,26 @@ export function TimelineMonth({
               })}
             </div>
           </div>
-
-          {/* Right-edge minimalist horizontal focus-density ticks (24 one-hour bars) */}
-          <div className="relative w-[34px] shrink-0 h-[clamp(220px,36vh,300px)] pl-2 flex flex-col">
-            {hourBins.map((bin) => {
-              const hasData = bin.totalSeconds > 0;
-              const isPeak = peakBin?.offsetHour === bin.offsetHour;
-              const isHourHovered = hoveredHour === bin.offsetHour;
-              const widthPct = hasData ? Math.max(14, bin.ratio * 100) : 0;
-
-              return (
-                <div
-                  key={`tick-h-${bin.offsetHour}`}
-                  onMouseEnter={() =>
-                    hasData ? setHoverState({ kind: 'hour', bin }) : setHoverState(null)
-                  }
-                  className="flex-1 flex items-center"
-                >
-                  {hasData && (
-                    <span
-                      className="block h-[2px] rounded-full transition-all duration-150"
-                      style={{
-                        width: `${widthPct}%`,
-                        backgroundColor: isPeak || isHourHovered ? '#4ade80' : '#22c55e',
-                        opacity: isPeak || isHourHovered ? 1 : 0.45 + bin.ratio * 0.45,
-                      }}
-                    />
-                  )}
-                </div>
-              );
-            })}
-          </div>
         </div>
       ) : (
-        /* Optional Daily Hours Bar Graph (same exact height, zero scroll) */
+        /* Optional Daily Hours Bar Graph revealed via corner hover */
         <div className="flex items-stretch w-full">
-          {/* Left Y-axis scale */}
-          <div className="relative w-[46px] shrink-0 h-[clamp(220px,36vh,300px)] pr-2.5 select-none">
-            <span className="absolute right-2.5 top-0 -translate-y-1/2 text-[10px] font-mono tabular-nums text-white/45">
+          <div className="relative w-[48px] shrink-0 h-[clamp(228px,38vh,320px)] pr-2.5 select-none">
+            <span className="absolute right-2.5 top-0 -translate-y-1/2 text-[11px] font-mono tabular-nums text-white/45">
               {maxHoursCeiling}h
             </span>
-            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono tabular-nums text-white/30">
+            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono tabular-nums text-white/30">
               {maxHoursCeiling / 2}h
             </span>
-            <span className="absolute right-2.5 bottom-0 translate-y-1/2 text-[10px] font-mono tabular-nums text-white/45">
+            <span className="absolute right-2.5 bottom-0 translate-y-1/2 text-[11px] font-mono tabular-nums text-white/45">
               0
             </span>
           </div>
 
           <div
             ref={trackRef}
-            className="relative flex-1 min-w-0 h-[clamp(220px,36vh,300px)] border-b border-white/20 flex items-end"
+            className="relative flex-1 min-w-0 h-[clamp(228px,38vh,320px)] border-b border-white/20 flex items-end"
           >
-            {/* Subtle horizontal reference guides */}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute left-0 right-0 top-0 border-t border-white/[0.06]"
@@ -426,14 +381,11 @@ export function TimelineMonth({
               );
             })}
           </div>
-
-          {/* Right spacer to keep alignment identical with timeline view */}
-          <div className="w-[34px] shrink-0" aria-hidden="true" />
         </div>
       )}
 
       {/* Calendar month day markers: 1 .. mid .. end, plus subtle today dot */}
-      <div className="ml-[46px] mr-[34px] flex items-start mt-1.5 select-none">
+      <div className="ml-[48px] flex items-start mt-1.5 select-none">
         {columns.map((col) => {
           const showNum = dayNumbers.has(col.dayOfMonth) || col.isToday;
           return (

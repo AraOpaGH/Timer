@@ -55,15 +55,3 @@ export interface SleepWakeBounds {
   wakeLabel: string;
   sleepLabel: string;
 }
-
-export interface HourDensityBin {
-  /** Hour offset from 1:00 AM top edge (0..23) */
-  offsetHour: number;
-  /** Label like "9a–10a" or "9p" */
-  label: string;
-  rangeLabel: string;
-  /** Total seconds focused in this hour across the displayed month */
-  totalSeconds: number;
-  /** Normalized intensity [0, 1] relative to the peak hour of this month */
-  ratio: number;
-}

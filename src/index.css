@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Outfit", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-clock: "Outfit", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "DM Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: "Spectral", Georgia, Cambria, "Times New Roman", serif;
+  --font-clock: "Spectral", Georgia, Cambria, "Times New Roman", serif;
+  --font-mono: "Spectral", Georgia, Cambria, "Times New Roman", serif;
 }
 
 @layer base {
@@ -12,6 +12,7 @@
     background-color: #000000;
     color: #ffffff;
     font-family: var(--font-sans);
+    font-variant-numeric: lining-nums tabular-nums;
     color-scheme: dark;
   }
 
@@ -27,11 +28,11 @@
 
 .font-clock {
   font-family: var(--font-clock);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .tabular-nums {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 /* Richer, minimalist full-viewport green gradient with smooth fade between off and on */
