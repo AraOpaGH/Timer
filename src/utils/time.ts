@@ -85,15 +85,6 @@ export function formatReadableDate(dateKey: string): string {
   });
 }
 
-export function formatClock12Short(ms: number): string {
-  const d = new Date(ms);
-  const h24 = d.getHours();
-  const m = d.getMinutes();
-  const suffix = h24 >= 12 ? 'p' : 'a';
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `${h12}:${pad2(m)}${suffix}`;
-}
-
 /**
  * Formats an hour offset measured from DAY_START_HOUR (1 AM) into a short clock string.
  * e.g., 6.0 -> "7a", 21.5 -> "10:30p"

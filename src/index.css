@@ -65,6 +65,15 @@
   transition: opacity 1300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .running-ambient-base,
   .running-ambient-bloom {

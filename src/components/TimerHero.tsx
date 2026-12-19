@@ -21,13 +21,13 @@ export function TimerHero({
     >
       <div
         className="font-clock font-extralight tracking-[-0.02em] leading-none text-white select-none transition-colors duration-700"
-        style={{ fontSize: 'clamp(3.75rem, 9.5vw, 6.25rem)' }}
+        style={{ fontSize: 'clamp(3.75rem, 9vw, 6rem)' }}
         aria-live="polite"
       >
         {formatClock(todaySeconds)}
       </div>
 
-      <div className="mt-7 flex items-center justify-center">
+      <div className="mt-8 flex items-center justify-center">
         <button
           type="button"
           onClick={onToggleTimer}

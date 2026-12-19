@@ -5,7 +5,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { TimerHero } from './components/TimerHero';
-import { TimelineMonth } from './components/TimelineMonth';
+import { TimelineMonth, type MonthBlock } from './components/TimelineMonth';
+import { useOnlineStatus } from './hooks/usePWAInstall';
 import type { StudySession, TrackerState } from './types';
 import { updateFavicon } from './utils/favicon';
 import { loadTrackerState, saveTrackerState } from './utils/storage';
@@ -24,6 +25,7 @@ export default function App() {
   const [state, setState] = useState<TrackerState>(() => loadTrackerState());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [showGraph, setShowGraph] = useState(false);
+  const isOnline = useOnlineStatus();
 
   const isRunning = state.activeStartedAt !== null;
   const todayKey = getStudyDayKey(nowMs);
@@ -32,15 +34,6 @@ export default function App() {
     () => getAvailableMonthKeys(state.sessions, todayKey),
     [state.sessions, todayKey]
   );
-
-  const [monthIndex, setMonthIndex] = useState<number>(() => Math.max(0, monthKeys.length - 1));
-
-  // Keep monthIndex within bounds if history changes
-  useEffect(() => {
-    setMonthIndex((prev) => Math.min(Math.max(0, prev), monthKeys.length - 1));
-  }, [monthKeys.length]);
-
-  const activeMonthKey = monthKeys[monthIndex] ?? todayKey.slice(0, 7);
 
   // Persist every state change to localStorage
   useEffect(() => {
@@ -153,9 +146,18 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleToggleTimer]);
 
-  const columns = useMemo(
-    () => buildCalendarMonthColumns(activeMonthKey, state.sessions, state.activeStartedAt, nowMs),
-    [activeMonthKey, state.sessions, state.activeStartedAt, nowMs]
+  const months: MonthBlock[] = useMemo(
+    () =>
+      monthKeys.map((monthKey) => ({
+        monthKey,
+        columns: buildCalendarMonthColumns(
+          monthKey,
+          state.sessions,
+          state.activeStartedAt,
+          nowMs
+        ),
+      })),
+    [monthKeys, state.sessions, state.activeStartedAt, nowMs]
   );
 
   const sleepWake = useMemo(
@@ -195,8 +197,18 @@ export default function App() {
         </button>
       </div>
 
-      {/* Single non-scrolling centered viewport canvas */}
-      <main className="relative z-10 flex-1 min-h-0 w-full max-w-[1060px] mx-auto px-4 sm:px-10 py-6 sm:py-10 flex flex-col items-center justify-center gap-[clamp(1.75rem,6vh,4.25rem)]">
+      {/* Subtle offline label (only shown when disconnected) */}
+      {!isOnline && (
+        <div
+          aria-live="polite"
+          className="fixed bottom-4 left-5 z-30 text-[11px] font-mono tracking-[0.02em] text-white/45 select-none"
+        >
+          Offline
+        </div>
+      )}
+
+      {/* Balanced single non-scrolling viewport canvas */}
+      <main className="relative z-10 flex-1 min-h-0 w-full max-w-[1040px] mx-auto px-4 sm:px-8 py-10 flex flex-col items-center justify-center gap-[clamp(2.75rem,7.5vh,4.75rem)]">
         <TimerHero
           todaySeconds={todaySeconds}
           sessionSeconds={activeSessionSeconds}
@@ -205,15 +217,10 @@ export default function App() {
         />
 
         <TimelineMonth
-          monthKey={activeMonthKey}
-          columns={columns}
+          months={months}
           sleepWake={sleepWake}
           nowMs={nowMs}
           showGraph={showGraph}
-          canPrev={monthIndex > 0}
-          canNext={monthIndex < monthKeys.length - 1}
-          onPrevMonth={() => setMonthIndex((i) => Math.max(0, i - 1))}
-          onNextMonth={() => setMonthIndex((i) => Math.min(monthKeys.length - 1, i + 1))}
         />
       </main>
     </div>
