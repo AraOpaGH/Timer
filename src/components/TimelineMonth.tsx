@@ -17,6 +17,7 @@ interface TimelineMonthProps {
   sleepWake: SleepWakeBounds;
   nowMs: number;
   showGraph: boolean;
+  onSelectToday: (dateKey: string) => void;
 }
 
 interface HoverInfo {
@@ -33,6 +34,7 @@ export function TimelineMonth({
   sleepWake,
   nowMs,
   showGraph,
+  onSelectToday,
 }: TimelineMonthProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -47,7 +49,6 @@ export function TimelineMonth({
   const wakePct = (sleepWake.wakeOffsetHours / 24) * 100;
   const sleepPct = (sleepWake.sleepOffsetHours / 24) * 100;
 
-  // On mount (or when toggling view), jump cleanly to the latest (current) month
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
@@ -61,7 +62,6 @@ export function TimelineMonth({
     }
   }, [hasMultipleMonths, months, hoverInfo, showGraph]);
 
-  // Convert mouse wheel vertical scroll to smooth horizontal month scrolling when overflowing
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     const el = scrollerRef.current;
     if (!el || el.scrollWidth <= el.clientWidth + 1) return;
@@ -71,7 +71,6 @@ export function TimelineMonth({
     }
   };
 
-  // Track which month is centered while scrolling
   const handleScroll = () => {
     const el = scrollerRef.current;
     if (!el || months.length <= 1) return;
@@ -88,18 +87,77 @@ export function TimelineMonth({
     }
   };
 
-  const maxHoursCeiling = useMemo(() => {
-    let peak = 0;
+  // Scale ceiling & active-day reference stats (mean, median, max) for graph view
+  const { maxHoursCeiling, avgSeconds, medianSeconds, peakSeconds, activeDayCount } = useMemo(() => {
+    const activeTotals: number[] = [];
+    let total = 0;
     for (const m of months) {
       for (const c of m.columns) {
-        if (c.totalSeconds > peak) peak = c.totalSeconds;
+        if (c.totalSeconds > 0) {
+          activeTotals.push(c.totalSeconds);
+          total += c.totalSeconds;
+        }
       }
     }
+    activeTotals.sort((a, b) => a - b);
+    const count = activeTotals.length;
+    const peak = count > 0 ? activeTotals[count - 1] : 0;
+    const mean = count > 0 ? total / count : 0;
+    const mid = Math.floor(count / 2);
+    const median =
+      count === 0
+        ? 0
+        : count % 2 === 1
+          ? activeTotals[mid]
+          : (activeTotals[mid - 1] + activeTotals[mid]) / 2;
+
     const peakHours = peak / 3600;
-    return peakHours <= 1 ? 1 : Math.ceil(peakHours);
+    const ceiling = peakHours <= 1 ? 1 : Math.ceil(peakHours);
+    return {
+      maxHoursCeiling: ceiling,
+      avgSeconds: mean,
+      medianSeconds: median,
+      peakSeconds: peak,
+      activeDayCount: count,
+    };
   }, [months]);
 
-  // Non-colliding 3-hour reference anchors around the calibrated wake/sleep dividers
+  const ceilingSeconds = maxHoursCeiling * 3600;
+  const avgPctFromBottom =
+    avgSeconds > 0 ? Math.min(100, (avgSeconds / ceilingSeconds) * 100) : null;
+  const rawMedianPct =
+    activeDayCount >= 3 && medianSeconds > 0
+      ? Math.min(100, (medianSeconds / ceilingSeconds) * 100)
+      : null;
+  const rawPeakPct =
+    activeDayCount >= 2 && peakSeconds > 0
+      ? Math.min(100, (peakSeconds / ceilingSeconds) * 100)
+      : null;
+
+  // Draw secondary lines only when visually distinct from mean (≥ 2% apart)
+  const peakPctFromBottom =
+    rawPeakPct !== null &&
+    (avgPctFromBottom === null || Math.abs(rawPeakPct - avgPctFromBottom) >= 2)
+      ? rawPeakPct
+      : null;
+  const medianPctFromBottom =
+    rawMedianPct !== null &&
+    (avgPctFromBottom === null || Math.abs(rawMedianPct - avgPctFromBottom) >= 2) &&
+    (peakPctFromBottom === null || Math.abs(rawMedianPct - peakPctFromBottom) >= 2)
+      ? rawMedianPct
+      : null;
+
+  // Collision-safe label flags for the right gutter (priority: mean > max > median)
+  const showPeakLabel =
+    peakPctFromBottom !== null &&
+    (avgPctFromBottom === null || Math.abs(peakPctFromBottom - avgPctFromBottom) >= 11);
+  const showMedianLabel =
+    medianPctFromBottom !== null &&
+    (avgPctFromBottom === null || Math.abs(medianPctFromBottom - avgPctFromBottom) >= 11) &&
+    (!showPeakLabel ||
+      peakPctFromBottom === null ||
+      Math.abs(medianPctFromBottom - peakPctFromBottom) >= 11);
+
   const timeAnchors = useMemo(() => {
     return FULL_DAY_ANCHOR_OFFSETS.map((offset) => {
       const tooCloseToWake = Math.abs(offset - sleepWake.wakeOffsetHours) < 1.25;
@@ -133,7 +191,6 @@ export function TimelineMonth({
     });
   };
 
-  // Helper computing non-colliding day marker numbers within each month block
   const getShownDayNumbers = (cols: DayColumn[]) => {
     const lastDay = cols.length;
     const mid = Math.ceil(lastDay / 2);
@@ -166,8 +223,7 @@ export function TimelineMonth({
       }}
     >
       {/* Symmetric outer row: equal left/right gutters so bars sit dead-center under the clock */}
-      <div className="w-full px-[38px] sm:px-[52px]">
-        {/* Hover-revealed month/year heading + minimal floating tooltip (fixed height -> zero layout shift) */}
+      <div className="w-full px-[44px] sm:px-[72px]">
         <div className="relative h-7 mb-2.5 flex items-center justify-between">
           <span
             className={`text-[12px] font-mono tabular-nums text-white/55 whitespace-nowrap select-none ${revealClass}`}
@@ -194,11 +250,11 @@ export function TimelineMonth({
         </div>
       </div>
 
-      {/* Main centered visualization area with balanced symmetric left/right axis gutters */}
+      {/* Main centered visualization area with balanced symmetric gutters */}
       <div className="relative flex items-stretch w-full">
-        {/* Left Y-axis gutter (labels hidden until hover) */}
+        {/* Left Y-axis ruler gutter (hidden until hover) */}
         <div
-          className={`relative w-[38px] sm:w-[52px] shrink-0 h-[clamp(224px,36vh,304px)] pr-2.5 sm:pr-3 select-none ${revealClass}`}
+          className={`relative w-[44px] sm:w-[72px] shrink-0 h-[clamp(224px,36vh,304px)] pr-2.5 sm:pr-3 select-none ${revealClass}`}
         >
           {!showGraph ? (
             <>
@@ -240,22 +296,19 @@ export function TimelineMonth({
               <span className="absolute right-2.5 sm:right-3 top-0 -translate-y-1/2 text-[11px] font-mono tabular-nums text-white/45">
                 {maxHoursCeiling}h
               </span>
-              <span className="absolute right-2.5 sm:right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono tabular-nums text-white/30">
+              <span className="absolute right-2.5 sm:right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono tabular-nums text-white/25">
                 {maxHoursCeiling / 2}h
               </span>
-              <span className="absolute right-2.5 sm:right-3 bottom-0 translate-y-1/2 text-[11px] font-mono tabular-nums text-white/45">
+              <span className="absolute right-2.5 sm:right-3 bottom-0 translate-y-1/2 text-[11px] font-mono tabular-nums text-white/40">
                 0
               </span>
             </>
           )}
         </div>
 
-        {/* Centered bar stage (fixed height, smooth hidden-scrollbar horizontal month scrolling) */}
-        <div
-          ref={stageRef}
-          className="relative flex-1 min-w-0 h-[clamp(224px,36vh,304px)]"
-        >
-          {/* Reference hairlines (hidden when idle, revealed gracefully on hover) */}
+        {/* Centered bar stage */}
+        <div ref={stageRef} className="relative flex-1 min-w-0 h-[clamp(224px,36vh,304px)]">
+          {/* Reference hairlines (revealed gently on hover) */}
           {!showGraph ? (
             <div aria-hidden="true" className={`pointer-events-none absolute inset-0 ${revealClass}`}>
               <div className="absolute inset-x-0 top-0 border-t border-white/[0.12]" />
@@ -281,12 +334,30 @@ export function TimelineMonth({
           ) : (
             <div aria-hidden="true" className={`pointer-events-none absolute inset-0 ${revealClass}`}>
               <div className="absolute inset-x-0 top-0 border-t border-white/[0.06]" />
-              <div className="absolute inset-x-0 top-1/2 border-t border-white/[0.08] border-dashed" />
-              <div className="absolute inset-x-0 bottom-0 border-b border-white/20" />
+              <div className="absolute inset-x-0 top-1/2 border-t border-white/[0.06]" />
+              {peakPctFromBottom !== null && (
+                <div
+                  className="absolute inset-x-0 z-10 border-t border-white/25"
+                  style={{ bottom: `${peakPctFromBottom}%` }}
+                />
+              )}
+              {medianPctFromBottom !== null && (
+                <div
+                  className="absolute inset-x-0 z-10 border-t border-white/40 border-dotted"
+                  style={{ bottom: `${medianPctFromBottom}%` }}
+                />
+              )}
+              {avgPctFromBottom !== null && (
+                <div
+                  className="absolute inset-x-0 z-10 border-t border-green-400/50 border-dashed"
+                  style={{ bottom: `${avgPctFromBottom}%` }}
+                />
+              )}
+              <div className="absolute inset-x-0 bottom-0 border-b border-white/15" />
             </div>
           )}
 
-          {/* Smooth trackpad / mouse-wheel scrollable month strip */}
+          {/* Scrollable month strip */}
           <div
             ref={scrollerRef}
             onWheel={handleWheel}
@@ -305,7 +376,7 @@ export function TimelineMonth({
                     hasMultipleMonths ? 'w-full shrink-0' : 'w-full flex-1'
                   }`}
                 >
-                  {/* Visual month start/end divider marker between months */}
+                  {/* Visual month divider */}
                   {!isFirstMonth && (
                     <span
                       aria-hidden="true"
@@ -314,8 +385,6 @@ export function TimelineMonth({
                       }`}
                     />
                   )}
-
-                  {/* End-of-month edge ticks subtle cue when hovering or multiple months exist */}
                   {isFirstMonth && hasMultipleMonths && (
                     <span
                       aria-hidden="true"
@@ -327,6 +396,9 @@ export function TimelineMonth({
 
                   {monthBlock.columns.map((col) => {
                     const isHovered = hoveredDayKey === col.dateKey;
+                    const isDimmedInGraph =
+                      showGraph && hoveredDayKey !== null && !isHovered;
+
                     const awakeColor = isHovered
                       ? 'rgba(255,255,255,0.34)'
                       : col.isToday
@@ -335,7 +407,6 @@ export function TimelineMonth({
                           ? 'rgba(255,255,255,0.09)'
                           : 'rgba(255,255,255,0.18)';
 
-                    // Sleep portions vanish completely when not hovering the timeline!
                     const sleepColor = !isHoveredStage
                       ? 'rgba(255,255,255,0)'
                       : isHovered
@@ -356,20 +427,40 @@ export function TimelineMonth({
                         ? Math.min(100, (col.totalSeconds / (maxHoursCeiling * 3600)) * 100)
                         : 0;
                     const hasLive = col.segments.some((s) => s.isLive);
+                    const highlightBar = isHovered || col.isToday || hasLive;
+
+                    // Only TODAY is clickable to open the editor
+                    const canEdit = col.isToday;
 
                     return (
                       <div
                         key={col.dateKey}
+                        role={canEdit ? 'button' : undefined}
+                        tabIndex={canEdit ? 0 : undefined}
+                        aria-label={canEdit ? 'Edit today timeline' : undefined}
+                        onClick={canEdit ? () => onSelectToday(col.dateKey) : undefined}
+                        onKeyDown={
+                          canEdit
+                            ? (e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  onSelectToday(col.dateKey);
+                                }
+                              }
+                            : undefined
+                        }
                         onMouseEnter={(e) =>
                           handleHoverDay(e.currentTarget, col, monthBlock.monthKey)
                         }
                         className={`relative flex-1 min-w-0 h-full flex ${
                           showGraph ? 'items-end justify-center' : 'justify-center'
-                        } transition-colors duration-150 ${isHovered ? 'bg-white/[0.04]' : ''}`}
+                        } ${canEdit ? 'cursor-pointer' : 'cursor-default'} transition-colors duration-150 ${
+                          !showGraph && isHovered ? 'bg-white/[0.04]' : ''
+                        }`}
                       >
                         {!showGraph ? (
                           <>
-                            {/* Current-time tick on today's line (fades in quietly on hover) */}
                             {nowPct !== null && (
                               <span
                                 aria-hidden="true"
@@ -378,9 +469,7 @@ export function TimelineMonth({
                               />
                             )}
 
-                            {/* Vertical 24-hour track: awake bar + fading sleep extension + always-visible green segments */}
                             <div className="relative h-full w-[2.5px] sm:w-[4px]">
-                              {/* Top sleep zone segment (vanishes when idle) */}
                               <span
                                 aria-hidden="true"
                                 className="absolute inset-x-0 top-0 rounded-t-[1px] transition-opacity duration-300"
@@ -389,7 +478,6 @@ export function TimelineMonth({
                                   backgroundColor: sleepColor,
                                 }}
                               />
-                              {/* Awake zone segment (always visible as minimal floating bar) */}
                               <span
                                 aria-hidden="true"
                                 className="absolute inset-x-0 rounded-[1px] transition-colors duration-200"
@@ -399,7 +487,6 @@ export function TimelineMonth({
                                   backgroundColor: awakeColor,
                                 }}
                               />
-                              {/* Bottom sleep zone segment (vanishes when idle) */}
                               <span
                                 aria-hidden="true"
                                 className="absolute inset-x-0 bottom-0 rounded-b-[1px] transition-opacity duration-300"
@@ -409,7 +496,6 @@ export function TimelineMonth({
                                 }}
                               />
 
-                              {/* Real studied segments — always visible even during sleep hours */}
                               {col.segments.map((seg, i) => {
                                 const topPct = Math.max(0, Math.min(100, seg.startFrac * 100));
                                 const heightPct = Math.max(
@@ -432,20 +518,20 @@ export function TimelineMonth({
                               })}
                             </div>
                           </>
-                        ) : (
-                          col.totalSeconds > 0 && (
-                            <span
-                              className="block w-[5px] sm:w-[9px] rounded-t-[1.5px] transition-colors duration-150"
-                              style={{
-                                height: `${barHeightPct}%`,
-                                minHeight: '3px',
-                                backgroundColor: hasLive || isHovered ? '#4ade80' : '#22c55e',
-                              }}
-                            />
-                          )
-                        )}
+                        ) : col.totalSeconds > 0 ? (
+                          <div
+                            className={`relative w-[6px] sm:w-[11px] rounded-t-[1px] transition-opacity duration-200 ${
+                              isDimmedInGraph ? 'opacity-40' : 'opacity-100'
+                            }`}
+                            style={{
+                              height: `${barHeightPct}%`,
+                              minHeight: '3px',
+                              backgroundColor: highlightBar ? '#4ade80' : '#22c55e',
+                            }}
+                          />
+                        ) : null}
 
-                        {/* Today dot (always visible) + Day number (revealed only on hover) */}
+                        {/* Today dot (always visible) + Day number (revealed on hover) */}
                         <span className="pointer-events-none absolute left-0 right-0 top-full pt-2 flex flex-col items-center">
                           <span className="h-[5px] flex items-center justify-center">
                             {col.isToday && (
@@ -474,11 +560,45 @@ export function TimelineMonth({
           </div>
         </div>
 
-        {/* Symmetric right gutter matching the left axis gutter so bars stay optically dead-center */}
-        <div className="w-[38px] sm:w-[52px] shrink-0" aria-hidden="true" />
+        {/* Symmetric right gutter: empty in timeline mode, reference line values in graph mode on hover */}
+        <div
+          className={`relative w-[44px] sm:w-[72px] shrink-0 h-[clamp(224px,36vh,304px)] pl-2.5 sm:pl-3 select-none ${revealClass}`}
+          aria-hidden={!showGraph}
+        >
+          {showGraph && (
+            <>
+              {showPeakLabel && peakPctFromBottom !== null && (
+                <span
+                  className="absolute left-2.5 sm:left-3 translate-y-1/2 text-[10px] sm:text-[11px] font-mono tabular-nums text-white/45 whitespace-nowrap"
+                  style={{ bottom: `${peakPctFromBottom}%` }}
+                >
+                  <span className="hidden sm:inline text-white/30 mr-1">max</span>
+                  {formatDuration(peakSeconds)}
+                </span>
+              )}
+              {showMedianLabel && medianPctFromBottom !== null && (
+                <span
+                  className="absolute left-2.5 sm:left-3 translate-y-1/2 text-[10px] sm:text-[11px] font-mono tabular-nums text-white/60 whitespace-nowrap"
+                  style={{ bottom: `${medianPctFromBottom}%` }}
+                >
+                  <span className="hidden sm:inline text-white/35 mr-1">med</span>
+                  {formatDuration(medianSeconds)}
+                </span>
+              )}
+              {avgPctFromBottom !== null && (
+                <span
+                  className="absolute left-2.5 sm:left-3 translate-y-1/2 text-[10px] sm:text-[11px] font-mono tabular-nums text-green-400/90 whitespace-nowrap"
+                  style={{ bottom: `${avgPctFromBottom}%` }}
+                >
+                  <span className="hidden sm:inline text-green-400/55 mr-1">avg</span>
+                  {formatDuration(avgSeconds)}
+                </span>
+              )}
+            </>
+          )}
+        </div>
       </div>
 
-      {/* Reserve clean bottom space matching the absolutely positioned day labels so spacing stays balanced */}
       <div className="h-8" aria-hidden="true" />
     </section>
   );

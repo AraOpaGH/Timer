@@ -4,6 +4,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { DayEditor } from './components/DayEditor';
 import { TimerHero } from './components/TimerHero';
 import { TimelineMonth, type MonthBlock } from './components/TimelineMonth';
 import { useOnlineStatus } from './hooks/usePWAInstall';
@@ -25,6 +26,7 @@ export default function App() {
   const [state, setState] = useState<TrackerState>(() => loadTrackerState());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [showGraph, setShowGraph] = useState(false);
+  const [editingDate, setEditingDate] = useState<string | null>(null);
   const isOnline = useOnlineStatus();
 
   const isRunning = state.activeStartedAt !== null;
@@ -34,6 +36,13 @@ export default function App() {
     () => getAvailableMonthKeys(state.sessions, todayKey),
     [state.sessions, todayKey]
   );
+
+  // Close editor cleanly if the 1 AM study-day boundary rolls over
+  useEffect(() => {
+    if (editingDate && editingDate !== todayKey) {
+      setEditingDate(null);
+    }
+  }, [editingDate, todayKey]);
 
   // Persist every state change to localStorage
   useEffect(() => {
@@ -122,9 +131,14 @@ export default function App() {
     });
   }, []);
 
-  // Spacebar shortcut to start / stop
+  // Spacebar shortcut to start / stop, Escape to close day editor
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && editingDate) {
+        setEditingDate(null);
+        return;
+      }
+
       if (e.code === 'Space' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const target = e.target as HTMLElement | null;
         const tag = target?.tagName?.toUpperCase();
@@ -144,7 +158,55 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleToggleTimer]);
+  }, [handleToggleTimer, editingDate]);
+
+  const handleUpdateSession = useCallback((id: string, startedAt: number, endedAt: number) => {
+    const durationSeconds = Math.floor((endedAt - startedAt) / 1000);
+    if (durationSeconds < 1) return;
+    setState((prev) => ({
+      ...prev,
+      sessions: prev.sessions.map((s) =>
+        s.id === id ? { ...s, startedAt, endedAt, durationSeconds } : s
+      ),
+    }));
+  }, []);
+
+  const handleDeleteSession = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      sessions: prev.sessions.filter((s) => s.id !== id),
+    }));
+  }, []);
+
+  const handleCreateSession = useCallback((startedAt: number, endedAt: number) => {
+    const durationSeconds = Math.floor((endedAt - startedAt) / 1000);
+    if (durationSeconds < 1) return;
+    const entry: StudySession = {
+      id: createId(),
+      startedAt,
+      endedAt,
+      durationSeconds,
+    };
+    setState((prev) => {
+      const entryKey = getStudyDayKey(startedAt);
+      const nextAnchor = entryKey < prev.anchorDate ? entryKey : prev.anchorDate;
+      return {
+        ...prev,
+        anchorDate: nextAnchor,
+        sessions: [...prev.sessions, entry],
+      };
+    });
+  }, []);
+
+  const handleAdjustActiveStart = useCallback((nextActiveStartedAt: number) => {
+    setState((prev) => {
+      if (prev.activeStartedAt === null) return prev;
+      return {
+        ...prev,
+        activeStartedAt: nextActiveStartedAt,
+      };
+    });
+  }, []);
 
   const months: MonthBlock[] = useMemo(
     () =>
@@ -187,11 +249,7 @@ export default function App() {
           type="button"
           onClick={() => setShowGraph((v) => !v)}
           aria-pressed={showGraph}
-          className={`text-[12px] font-mono tracking-[0.02em] px-2.5 py-1 rounded border border-white/15 bg-black/70 text-white/75 hover:text-white hover:border-white/35 transition-all duration-200 focus-visible:opacity-100 whitespace-nowrap ${
-            showGraph
-              ? 'opacity-55 group-hover:opacity-100'
-              : 'opacity-0 group-hover:opacity-100'
-          }`}
+          className="text-[12px] font-mono tracking-[0.02em] px-2.5 py-1 rounded border border-white/15 bg-black/70 text-white/75 hover:text-white hover:border-white/35 transition-all duration-200 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 whitespace-nowrap"
         >
           {showGraph ? 'Timeline' : 'Graph'}
         </button>
@@ -207,7 +265,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Balanced single non-scrolling viewport canvas */}
+      {/* Balanced single non-scrolling viewport canvas (clock never shifts when editing) */}
       <main className="relative z-10 flex-1 min-h-0 w-full max-w-[1040px] mx-auto px-4 sm:px-8 py-10 flex flex-col items-center justify-center gap-[clamp(2.75rem,7.5vh,4.75rem)]">
         <TimerHero
           todaySeconds={todaySeconds}
@@ -216,12 +274,30 @@ export default function App() {
           onToggleTimer={handleToggleTimer}
         />
 
-        <TimelineMonth
-          months={months}
-          sleepWake={sleepWake}
-          nowMs={nowMs}
-          showGraph={showGraph}
-        />
+        {editingDate ? (
+          <DayEditor
+            dateKey={editingDate}
+            sessions={state.sessions}
+            activeStartedAt={state.activeStartedAt}
+            nowMs={nowMs}
+            sleepWake={sleepWake}
+            onClose={() => setEditingDate(null)}
+            onUpdateSession={handleUpdateSession}
+            onDeleteSession={handleDeleteSession}
+            onCreateSession={handleCreateSession}
+            onAdjustActiveStart={handleAdjustActiveStart}
+          />
+        ) : (
+          <TimelineMonth
+            months={months}
+            sleepWake={sleepWake}
+            nowMs={nowMs}
+            showGraph={showGraph}
+            onSelectToday={(dateKey) => {
+              if (dateKey === todayKey) setEditingDate(todayKey);
+            }}
+          />
+        )}
       </main>
     </div>
   );
