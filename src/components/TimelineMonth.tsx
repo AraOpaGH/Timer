@@ -125,26 +125,14 @@ export function TimelineMonth({
   const ceilingSeconds = maxHoursCeiling * 3600;
   const avgPctFromBottom =
     avgSeconds > 0 ? Math.min(100, (avgSeconds / ceilingSeconds) * 100) : null;
-  const rawMedianPct =
+  // Always display median (3+ active days) and max (2+ active days) so they never vanish
+  const medianPctFromBottom =
     activeDayCount >= 3 && medianSeconds > 0
       ? Math.min(100, (medianSeconds / ceilingSeconds) * 100)
       : null;
-  const rawPeakPct =
+  const peakPctFromBottom =
     activeDayCount >= 2 && peakSeconds > 0
       ? Math.min(100, (peakSeconds / ceilingSeconds) * 100)
-      : null;
-
-  // Draw secondary lines only when visually distinct from mean (≥ 2% apart)
-  const peakPctFromBottom =
-    rawPeakPct !== null &&
-    (avgPctFromBottom === null || Math.abs(rawPeakPct - avgPctFromBottom) >= 2)
-      ? rawPeakPct
-      : null;
-  const medianPctFromBottom =
-    rawMedianPct !== null &&
-    (avgPctFromBottom === null || Math.abs(rawMedianPct - avgPctFromBottom) >= 2) &&
-    (peakPctFromBottom === null || Math.abs(rawMedianPct - peakPctFromBottom) >= 2)
-      ? rawMedianPct
       : null;
 
   // Always render a label for every drawn line, gently nudging colliding labels apart
