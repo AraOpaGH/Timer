@@ -147,16 +147,85 @@ export function TimelineMonth({
       ? rawMedianPct
       : null;
 
-  // Collision-safe label flags for the right gutter (priority: mean > max > median)
-  const showPeakLabel =
-    peakPctFromBottom !== null &&
-    (avgPctFromBottom === null || Math.abs(peakPctFromBottom - avgPctFromBottom) >= 11);
-  const showMedianLabel =
-    medianPctFromBottom !== null &&
-    (avgPctFromBottom === null || Math.abs(medianPctFromBottom - avgPctFromBottom) >= 11) &&
-    (!showPeakLabel ||
-      peakPctFromBottom === null ||
-      Math.abs(medianPctFromBottom - peakPctFromBottom) >= 11);
+  // Always render a label for every drawn line, gently nudging colliding labels apart
+  const rightGutterLabels = useMemo(() => {
+    const items: Array<{
+      key: 'avg' | 'med' | 'max';
+      prefix: string;
+      value: string;
+      linePct: number;
+      labelPct: number;
+      valueClass: string;
+      prefixClass: string;
+    }> = [];
+
+    if (avgPctFromBottom !== null) {
+      items.push({
+        key: 'avg',
+        prefix: 'avg',
+        value: formatDuration(avgSeconds),
+        linePct: avgPctFromBottom,
+        labelPct: avgPctFromBottom,
+        valueClass: 'text-green-400/90',
+        prefixClass: 'text-green-400/55',
+      });
+    }
+    if (medianPctFromBottom !== null) {
+      items.push({
+        key: 'med',
+        prefix: 'med',
+        value: formatDuration(medianSeconds),
+        linePct: medianPctFromBottom,
+        labelPct: medianPctFromBottom,
+        valueClass: 'text-white/60',
+        prefixClass: 'text-white/35',
+      });
+    }
+    if (peakPctFromBottom !== null) {
+      items.push({
+        key: 'max',
+        prefix: 'max',
+        value: formatDuration(peakSeconds),
+        linePct: peakPctFromBottom,
+        labelPct: peakPctFromBottom,
+        valueClass: 'text-white/45',
+        prefixClass: 'text-white/30',
+      });
+    }
+
+    items.sort((a, b) => a.linePct - b.linePct);
+    const MIN_GAP = 9.5;
+    const MIN_PCT = 3;
+    const MAX_PCT = 97;
+
+    for (let iter = 0; iter < 6; iter++) {
+      for (let i = 0; i < items.length - 1; i++) {
+        const gap = items[i + 1].labelPct - items[i].labelPct;
+        if (gap < MIN_GAP) {
+          const shift = (MIN_GAP - gap) / 2;
+          items[i].labelPct -= shift;
+          items[i + 1].labelPct += shift;
+        }
+      }
+      for (const item of items) {
+        item.labelPct = Math.max(MIN_PCT, Math.min(MAX_PCT, item.labelPct));
+      }
+    }
+
+    // Final safety pass in case clamping squeezed neighbors near an edge
+    for (let i = 1; i < items.length; i++) {
+      if (items[i].labelPct - items[i - 1].labelPct < MIN_GAP) {
+        items[i].labelPct = Math.min(MAX_PCT, items[i - 1].labelPct + MIN_GAP);
+      }
+    }
+    for (let i = items.length - 2; i >= 0; i--) {
+      if (items[i + 1].labelPct - items[i].labelPct < MIN_GAP) {
+        items[i].labelPct = Math.max(MIN_PCT, items[i + 1].labelPct - MIN_GAP);
+      }
+    }
+
+    return items;
+  }, [avgPctFromBottom, avgSeconds, medianPctFromBottom, medianSeconds, peakPctFromBottom, peakSeconds]);
 
   const timeAnchors = useMemo(() => {
     return FULL_DAY_ANCHOR_OFFSETS.map((offset) => {
@@ -442,7 +511,7 @@ export function TimelineMonth({
                         onKeyDown={
                           canEdit
                             ? (e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
+                                if (e.key === 'Enter') {
                                   e.preventDefault();
                                   e.stopPropagation();
                                   onSelectToday(col.dateKey);
@@ -565,37 +634,17 @@ export function TimelineMonth({
           className={`relative w-[44px] sm:w-[72px] shrink-0 h-[clamp(224px,36vh,304px)] pl-2.5 sm:pl-3 select-none ${revealClass}`}
           aria-hidden={!showGraph}
         >
-          {showGraph && (
-            <>
-              {showPeakLabel && peakPctFromBottom !== null && (
-                <span
-                  className="absolute left-2.5 sm:left-3 translate-y-1/2 text-[10px] sm:text-[11px] font-mono tabular-nums text-white/45 whitespace-nowrap"
-                  style={{ bottom: `${peakPctFromBottom}%` }}
-                >
-                  <span className="hidden sm:inline text-white/30 mr-1">max</span>
-                  {formatDuration(peakSeconds)}
-                </span>
-              )}
-              {showMedianLabel && medianPctFromBottom !== null && (
-                <span
-                  className="absolute left-2.5 sm:left-3 translate-y-1/2 text-[10px] sm:text-[11px] font-mono tabular-nums text-white/60 whitespace-nowrap"
-                  style={{ bottom: `${medianPctFromBottom}%` }}
-                >
-                  <span className="hidden sm:inline text-white/35 mr-1">med</span>
-                  {formatDuration(medianSeconds)}
-                </span>
-              )}
-              {avgPctFromBottom !== null && (
-                <span
-                  className="absolute left-2.5 sm:left-3 translate-y-1/2 text-[10px] sm:text-[11px] font-mono tabular-nums text-green-400/90 whitespace-nowrap"
-                  style={{ bottom: `${avgPctFromBottom}%` }}
-                >
-                  <span className="hidden sm:inline text-green-400/55 mr-1">avg</span>
-                  {formatDuration(avgSeconds)}
-                </span>
-              )}
-            </>
-          )}
+          {showGraph &&
+            rightGutterLabels.map((item) => (
+              <span
+                key={item.key}
+                className={`absolute left-2.5 sm:left-3 translate-y-1/2 text-[10px] sm:text-[11px] font-mono tabular-nums whitespace-nowrap ${item.valueClass}`}
+                style={{ bottom: `${item.labelPct}%` }}
+              >
+                <span className={`hidden sm:inline mr-1 ${item.prefixClass}`}>{item.prefix}</span>
+                {item.value}
+              </span>
+            ))}
         </div>
       </div>
 

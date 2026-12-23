@@ -31,6 +31,9 @@ export function TimerHero({
         <button
           type="button"
           onClick={onToggleTimer}
+          onKeyDown={(e) => {
+            if (e.code === 'Space' || e.key === ' ') e.preventDefault();
+          }}
           aria-pressed={isRunning}
           aria-label={isRunning ? 'Stop timer' : 'Start timer'}
           className={`inline-flex items-center justify-center h-11 rounded-full transition-all duration-300 active:scale-[0.97] whitespace-nowrap shrink-0 ${

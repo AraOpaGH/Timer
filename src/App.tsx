@@ -131,34 +131,16 @@ export default function App() {
     });
   }, []);
 
-  // Spacebar shortcut to start / stop, Escape to close day editor
+  // Escape to close day editor (Spacebar intentionally disabled)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && editingDate) {
         setEditingDate(null);
-        return;
-      }
-
-      if (e.code === 'Space' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        const target = e.target as HTMLElement | null;
-        const tag = target?.tagName?.toUpperCase();
-        if (
-          tag === 'INPUT' ||
-          tag === 'TEXTAREA' ||
-          tag === 'SELECT' ||
-          tag === 'BUTTON' ||
-          tag === 'A' ||
-          target?.isContentEditable
-        ) {
-          return;
-        }
-        e.preventDefault();
-        handleToggleTimer();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleToggleTimer, editingDate]);
+  }, [editingDate]);
 
   const handleUpdateSession = useCallback((id: string, startedAt: number, endedAt: number) => {
     const durationSeconds = Math.floor((endedAt - startedAt) / 1000);
@@ -248,6 +230,9 @@ export default function App() {
         <button
           type="button"
           onClick={() => setShowGraph((v) => !v)}
+          onKeyDown={(e) => {
+            if (e.code === 'Space' || e.key === ' ') e.preventDefault();
+          }}
           aria-pressed={showGraph}
           className="text-[12px] font-mono tracking-[0.02em] px-2.5 py-1 rounded border border-white/15 bg-black/70 text-white/75 hover:text-white hover:border-white/35 transition-all duration-200 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 whitespace-nowrap"
         >
